@@ -1,0 +1,18 @@
+{
+  "name": "C3 Calculator",
+  "short_name": "C3 Calculator",
+  "description": "Citius Cleaning Company walkthrough pricing for Northern Illinois.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07111f",
+  "theme_color": "#07111f",
+  "icons": [
+    {
+      "src": "c3-calculator-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
