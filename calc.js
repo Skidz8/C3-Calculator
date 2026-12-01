@@ -1,18 +1,22 @@
 /* C3 walkthrough pricing.
    Pure functions — no DOM. Used by app.js and by node tests.
 
-   ASC production rate is 1,840 sq ft/hr (the brief's 1,500 starting point
-   priced the Plainfield benchmark near $8,000). At 1,840:
+   Two labor modes:
+   - estimate: hours come from sq ft, production rate, difficulty, and time adds.
+   - schedule: hours/visit = cleaners × hours per cleaner. That drives labor
+     cost and the floor, target, and premium prices. The size estimate stays
+     as a cross-check only.
 
-     13,800 sq ft / 1,840 = 7.50 hours per visit
-     7.50 × 5 nights × 4.33 weeks = 162.375 hours per month
-     162.375 × $40 target = $6,495 per month
+   ASC production rate is 1,840 sq ft/hr. At 1,500 sq ft/hr a 13,800 sq ft
+   ASC at 5 nights prices near $8,000 at the $40 target rate. At 1,840 the
+   size estimate is 7.50 hours and about $6,495.
 
-   That sits on the real $6,500 contract and inside $6,300–$6,700.
-   With the default $18 wage, 12% burden, and 4% supplies, target gross
-   margin is 45.6% and net after 8% overhead is 37.6%, so the verdict is
-   GREEN. Gross margin depends on the bill rate versus loaded wage, not
-   on the production rate — changing sq ft scales price and labor together.
+   Internal check, not shown in the app (fixed-schedule contract):
+   2 cleaners × 4 hours, 5 nights, 13,800 sq ft ASC, proposed $6,500.
+     hours/visit = 8
+     monthly hours = 8 × 5 × 4.33 = 173.2
+     effective rate = 6500 / 173.2 = $37.53/hr
+     gross margin ≈ 42.3% (green band, 35–45%)
 
    Pace-off area is (length strides × feet per stride) × (width strides ×
    feet per stride). A single × 2.5 on the product of the two counts would
@@ -159,6 +163,9 @@
       proposedMonthly: null,
       customerPriceSource: "target",
       actualHours: null,
+      laborMode: "estimate",
+      crewCount: 1,
+      hoursPerCleaner: 0,
     };
   }
 
@@ -237,19 +244,25 @@
       : "target";
     const actual = num(partial.actualHours, NaN);
     out.actualHours = Number.isFinite(actual) && actual > 0 ? actual : null;
+    out.laborMode = partial.laborMode === "schedule" ? "schedule" : "estimate";
+    out.crewCount = Math.max(0, Math.round(pos(partial.crewCount == null ? 1 : partial.crewCount)));
+    out.hoursPerCleaner = pos(partial.hoursPerCleaner);
     return out;
   }
 
-  function plainfieldInput() {
+  /* Plainfield fixed-schedule contract check. Do not surface this name in the UI. */
+  function fixedScheduleContractInput() {
     const input = emptyInput();
-    input.clientName = "Plainfield";
-    input.notes = "Benchmark: 13,800 sq ft ASC, 5 nights a week, normal difficulty. The live contract is $6,500 a month.";
     input.sizeMode = "sqft";
     input.knownSqft = 13800;
     input.building = "asc";
     input.difficulty = "normal";
     input.nights = 5;
-    input.customerPriceSource = "target";
+    input.laborMode = "schedule";
+    input.crewCount = 2;
+    input.hoursPerCleaner = 4;
+    input.proposedMonthly = 6500;
+    input.customerPriceSource = "proposed";
     return input;
   }
 
@@ -502,20 +515,34 @@
     const taskHours = productionHours + fixtureHours + trashHours + floorHours + addonHours;
     const hasSize = sqft > 0;
     const hasAdds = fixtureHours + trashHours + floorHours + addonHours > 0;
+    let sizeHoursPerVisit = 0;
+    let sizeMinApplied = false;
+    if ((hasSize || hasAdds) && nightsOk && !(hasSize && rate <= 0)) {
+      const minHours = pos(settings.minHours);
+      if (taskHours < minHours) {
+        sizeHoursPerVisit = minHours;
+        sizeMinApplied = true;
+      } else {
+        sizeHoursPerVisit = taskHours;
+      }
+    }
+
+    const laborMode = input.laborMode === "schedule" ? "schedule" : "estimate";
+    const scheduledCrew = Math.max(0, Math.round(pos(input.crewCount)));
+    const scheduledEach = pos(input.hoursPerCleaner);
+    const scheduledHours = scheduledCrew * scheduledEach;
     let hoursPerVisit = 0;
     let minApplied = false;
-    if ((hasSize || hasAdds) && nightsOk) {
+    if (laborMode === "schedule") {
+      if (nightsOk && scheduledHours > 0) hoursPerVisit = scheduledHours;
+      else if (nightsOk) messages.push("Enter the crew and the hours each cleaner is on site.");
+    } else if ((hasSize || hasAdds) && nightsOk) {
       if (hasSize && rate <= 0) {
         messages.push("Set a production rate for " + building.label + " before this can be priced.");
       } else {
-        const minHours = pos(settings.minHours);
-        if (taskHours < minHours) {
-          hoursPerVisit = minHours;
-          minApplied = true;
-          messages.push("Minimum " + minHours + " hours per visit applies.");
-        } else {
-          hoursPerVisit = taskHours;
-        }
+        hoursPerVisit = sizeHoursPerVisit;
+        minApplied = sizeMinApplied;
+        if (sizeMinApplied) messages.push("Minimum " + pos(settings.minHours) + " hours per visit applies.");
       }
     }
 
@@ -539,23 +566,35 @@
     };
     Object.keys(tiers).forEach((key) => attachUnitPrices(tiers[key], visitsPerMonth, sqft));
 
-    const crew = hoursPerVisit <= 4 || hoursPerVisit === 0 ? (hoursPerVisit === 0 ? 0 : 1) : Math.ceil(hoursPerVisit / 4);
-    const onSiteHours = crew > 0 ? hoursPerVisit / crew : 0;
+    const crew = laborMode === "schedule"
+      ? (hoursPerVisit > 0 ? scheduledCrew : 0)
+      : (hoursPerVisit <= 4 || hoursPerVisit === 0 ? (hoursPerVisit === 0 ? 0 : 1) : Math.ceil(hoursPerVisit / 4));
+    const onSiteHours = laborMode === "schedule"
+      ? (hoursPerVisit > 0 ? scheduledEach : 0)
+      : (crew > 0 ? hoursPerVisit / crew : 0);
+    const staffing = laborMode === "schedule" && scheduledHours > 0
+      ? {
+          sizeHours: sizeHoursPerVisit,
+          scheduledHours,
+          gap: sizeHoursPerVisit > 0 ? (scheduledHours - sizeHoursPerVisit) / sizeHoursPerVisit : null,
+          text: staffingLine(sizeHoursPerVisit, scheduledHours),
+        }
+      : null;
 
     const redLine = pos(settings.marginRedBelow) / 100;
     const healthyLine = pos(settings.netHealthyPct) / 100;
     const target = tiers.target;
     const premium = tiers.premium;
     let verdict;
-    if (!(hasSize || hasAdds) || !nightsOk || (hasSize && rate <= 0)) {
+    if (!(hoursPerVisit > 0) || !nightsOk) {
       verdict = {
         level: "empty",
         title: "Enter the walkthrough",
         detail: !nightsOk
           ? "Nights per week must be from 1 to 7."
-          : hasSize && rate <= 0
-            ? "This building type needs a production rate in settings."
-            : "Add a size, or a fixture, trash, or floor add, to price this account.",
+          : (messages[0] || (laborMode === "schedule"
+            ? "Enter the crew and the hours each cleaner is on site."
+            : "Add a size, or a fixture, trash, or floor add, to price this account.")),
       };
     } else if (target.rawMonthly < pos(settings.minMonthly)) {
       verdict = {
@@ -623,6 +662,7 @@
         proposed.perVisit = visitsPerMonth > 0 ? proposed.monthly / visitsPerMonth : 0;
         proposed.perSqftVisit = sqft > 0 ? proposed.perVisit / sqft : 0;
         proposed.perSqftMonth = sqft > 0 ? proposed.monthly / sqft : 0;
+        proposed.effectiveHourly = monthlyHours > 0 ? proposed.monthly / monthlyHours : 0;
       } else {
         proposed = {
           monthly: input.proposedMonthly,
@@ -680,6 +720,14 @@
     };
 
     const scope = buildScope(input, settings, sqft, building);
+    if (laborMode === "schedule" && crew > 0 && onSiteHours > 0 && nightsOk) {
+      const hourLabel = trimNumber(onSiteHours);
+      const nightLabel = nights + (nights === 1 ? " night" : " nights");
+      const crewLabel = crew + (crew === 1 ? " cleaner" : " cleaners");
+      const hourWord = hourLabel === "1" ? " hour" : " hours";
+      scope.schedule = scope.schedule.filter((line) => !/nights? per week/.test(line));
+      scope.schedule.unshift(crewLabel + ", " + hourLabel + hourWord + " per night, " + nightLabel + " per week");
+    }
     const annualPct = pos(settings.annualIncreasePct);
     const annualIncrease = customerMonthly * (annualPct / 100);
 
@@ -765,6 +813,8 @@
       nights,
       visitsPerMonth,
       rate,
+      laborMode,
+      staffing,
       hours: {
         production: productionHours,
         fixture: fixtureHours,
@@ -773,12 +823,13 @@
         addons: addonHours,
         addonDetail,
         task: taskHours,
+        sizePerVisit: sizeHoursPerVisit,
         perVisit: hoursPerVisit,
         monthly: monthlyHours,
         minApplied,
         extraFloors,
       },
-      crew: { size: crew, onSiteHours },
+      crew: { size: crew, onSiteHours, mode: laborMode },
       wage: { base: settings.wage, burdenPct: settings.burdenPct, loaded: loadedWage },
       travel: {
         minutesOneWay: input.driveMin,
@@ -820,7 +871,27 @@
     mergeSettings,
     emptyInput,
     mergeInput,
-    plainfieldInput,
+    fixedScheduleContractInput,
     calculate,
   };
+
+  function trimNumber(n) {
+    const rounded = Math.round(n * 100) / 100;
+    return String(rounded);
+  }
+
+  function staffingLine(sizeHours, scheduledHours) {
+    const scheduledText = (Math.round(scheduledHours * 10) / 10).toFixed(1);
+    if (!(sizeHours > 0)) {
+      return "Add a size to compare this schedule with the sq ft estimate. Scheduled time is " + scheduledText + " hrs/night.";
+    }
+    const sizeText = (Math.round(sizeHours * 10) / 10).toFixed(1);
+    const gap = (scheduledHours - sizeHours) / sizeHours;
+    if (Math.abs(gap) < 0.005) {
+      return "Size estimate: " + sizeText + " hrs/night vs scheduled " + scheduledText + ", scheduled matches the size estimate.";
+    }
+    const points = (Math.abs(gap) * 100).toFixed(1).replace(/\.0$/, "");
+    const dir = gap > 0 ? "more" : "less";
+    return "Size estimate: " + sizeText + " hrs/night vs scheduled " + scheduledText + ", scheduled is " + points + "% " + dir + ".";
+  }
 });

@@ -237,6 +237,9 @@
       proposedMonthly: blankToNull("proposedMonthly"),
       customerPriceSource: checkedValue("customerPriceSource", "target"),
       actualHours: blankToNull("actualHours"),
+      laborMode: $("laborMode").value,
+      crewCount: numVal($("crewCount")),
+      hoursPerCleaner: numVal($("hoursPerCleaner")),
     });
   }
 
@@ -302,6 +305,9 @@
     $("proposedMonthly").value = i.proposedMonthly == null ? "" : i.proposedMonthly;
     document.querySelectorAll('input[name="customerPriceSource"]').forEach((el) => { el.checked = el.value === i.customerPriceSource; });
     $("actualHours").value = i.actualHours == null ? "" : i.actualHours;
+    $("laborMode").value = i.laborMode;
+    $("crewCount").value = i.crewCount || 1;
+    $("hoursPerCleaner").value = i.hoursPerCleaner ? i.hoursPerCleaner : "";
     silent = false;
     syncConditional();
   }
@@ -326,6 +332,7 @@
     $("addonTerminalFields").hidden = !$("addonTerminal").checked;
     $("specialtyFields").hidden = !$("specialtyOn").checked;
     $("deepFields").hidden = !$("deepCleanOn").checked;
+    $("panelSchedule").hidden = $("laborMode").value !== "schedule";
     syncChips();
   }
 
@@ -446,13 +453,19 @@
       ${tierCard(r.tiers.target, source === "target")}
       ${tierCard(r.tiers.premium, source === "premium")}
     </div>`;
-    const crew = r.crew.size === 1
-      ? "1 cleaner. About " + hoursText(r.crew.onSiteHours) + " hours on site per night."
-      : r.crew.size + " cleaners. About " + hoursText(r.crew.onSiteHours) + " hours on site per cleaner.";
+    const crew = r.laborMode === "schedule"
+      ? r.crew.size + (r.crew.size === 1 ? " cleaner" : " cleaners") + ", " + hoursText(r.crew.onSiteHours) + " hours on site per night. Set schedule."
+      : (r.crew.size === 1
+        ? "1 cleaner. About " + hoursText(r.crew.onSiteHours) + " hours on site per night."
+        : r.crew.size + " cleaners. About " + hoursText(r.crew.onSiteHours) + " hours on site per cleaner.");
+    const crewRule = r.laborMode === "schedule"
+      ? "Hours per visit are cleaners × hours on site. Prices use that schedule."
+      : "One cleaner covers up to 4 hours. Past that, the crew is the hours divided by 4, rounded up.";
     html += `<section class="card" id="crewCard">
       <h2>Crew and hours</h2>
       <p>${esc(crew)}</p>
-      <p class="note">${esc(hoursText(r.hours.perVisit))} labor hours per visit · ${esc(hoursText(r.hours.monthly))} hours a month · ${esc(r.visitsPerMonth.toFixed(2))} visits a month. One cleaner covers up to 4 hours. Past that, the crew is the hours divided by 4, rounded up.</p>
+      <p class="note">${esc(hoursText(r.hours.perVisit))} labor hours per visit · ${esc(hoursText(r.hours.monthly))} hours a month · ${esc(r.visitsPerMonth.toFixed(2))} visits a month. ${esc(crewRule)}</p>
+      ${r.staffing ? `<p id="staffingLine">${esc(r.staffing.text)}</p>` : ""}
       ${r.messages.map((m) => `<p class="note">${esc(m)}</p>`).join("")}
     </section>`;
     const t = r.tiers.target;
@@ -483,6 +496,7 @@
             <div><small>Net after overhead</small><strong>${esc(pct(r.proposed.netMargin))}</strong></div>
           </div>
           <p class="note">${esc(moneyCents(r.proposed.perVisit))} per visit · ${esc(moneyRate(r.proposed.perSqftVisit))} / sq ft / visit · ${esc(moneyRate(r.proposed.perSqftMonth))} / sq ft / month.</p>
+          ${r.proposed.effectiveHourly ? `<p class="note">Effective ${esc(moneyCents(r.proposed.effectiveHourly))}/hr across ${esc(hoursText(r.hours.monthly))} hours a month.</p>` : ""}
           ${r.proposed.belowMinimum ? `<p class="note">This is under the ${esc(money(r.settings.minMonthly))} monthly minimum.</p>` : ""}
         </section>`;
       }
@@ -495,14 +509,16 @@
 
   function breakdown(r) {
     const h = r.hours;
-    const lines = [
-      sqftText(r.sqft.used) + " ÷ " + Math.round(r.rate).toLocaleString("en-US") + " sq ft/hr × " + r.difficulty.mult + " " + r.difficulty.label.toLowerCase() + " = " + hoursText(h.production) + " h",
-    ];
+    const lines = [];
+    if (r.laborMode === "schedule") {
+      lines.push("Set schedule: " + r.crew.size + " cleaners × " + hoursText(r.crew.onSiteHours) + " h = " + hoursText(h.perVisit) + " h per visit");
+    }
+    lines.push(sqftText(r.sqft.used) + " ÷ " + Math.round(r.rate).toLocaleString("en-US") + " sq ft/hr × " + r.difficulty.mult + " " + r.difficulty.label.toLowerCase() + " = " + hoursText(h.production) + " h");
     if (h.fixture) lines.push("Fixtures: " + hoursText(h.fixture) + " h");
     if (h.trash) lines.push("Trash points: " + hoursText(h.trash) + " h");
     if (h.floors) lines.push("Stairs, no elevator: " + hoursText(h.floors) + " h");
     if (h.addons) lines.push("Add-ons folded into the visit: " + hoursText(h.addons) + " h");
-    lines.push("Hours this visit: " + hoursText(h.perVisit) + (h.minApplied ? " (minimum applied)" : ""));
+    lines.push("Hours priced this visit: " + hoursText(h.perVisit) + (r.laborMode === "schedule" ? " (set schedule)" : (h.minApplied ? " (minimum applied)" : "")));
     lines.push(hoursText(h.perVisit) + " × " + r.nights + " nights × " + r.settings.weeksPerMonth + " weeks = " + hoursText(h.monthly) + " h/month");
     lines.push("Target price " + hoursText(h.monthly) + " h × " + money(r.settings.billTarget) + " = " + money(r.tiers.target.monthly));
     return lines;
@@ -534,6 +550,14 @@
     </div>
     <p class="note">Measured against the ${esc(money(a.quoted))} price on the customer view. ${esc(hoursText(a.monthlyHours))} actual hours a month.</p>
     <p class="note">Annual increase reminder: plan on ${esc(r.annual.pct)}% (${esc(money(r.annual.increase))} a month) at renewal.</p>`;
+  }
+
+  function paintLabor(r) {
+    const schedule = r.laborMode === "schedule";
+    $("laborModeHint").textContent = schedule
+      ? "The schedule sets the hours. The size estimate is only a cross-check."
+      : "Hours come from the sq ft, the production rate, and difficulty.";
+    if ($("staffingOut")) $("staffingOut").textContent = r.staffing ? r.staffing.text : "";
   }
 
   function paintSticky(r) {
@@ -586,6 +610,7 @@
     paintSize(result);
     paintAccess(result);
     paintExtras(result);
+    paintLabor(result);
     renderResults(result);
     paintActual(result);
     paintSticky(result);
@@ -675,6 +700,7 @@ function setView(view) {
         if (result.sqft.used) bits.push(sqftText(result.sqft.used));
         bits.push(result.building.label);
         if (result.nights) bits.push(result.nights + " nights");
+        if (input.laborMode === "schedule" && result.crew.size) bits.push(result.crew.size + " × " + hoursText(result.crew.onSiteHours) + " h");
         line = bits.join(" · ");
         if (result.tiers.target.monthly) line += " · " + money(result.tiers.target.monthly) + "/mo target";
       } catch (err) {
@@ -743,6 +769,12 @@ function setView(view) {
       "Building: " + r.building.label + " (" + Math.round(r.rate).toLocaleString("en-US") + " sq ft/hr)",
       "Difficulty: " + r.difficulty.label + " (×" + r.difficulty.mult + ")",
       "Nights/week: " + r.nights,
+      "Labor: " + (input.laborMode === "schedule" ? "Set schedule" : "Estimate from size"),
+      ...(input.laborMode === "schedule" ? [
+        "Cleaners: " + input.crewCount,
+        "Hours per cleaner: " + input.hoursPerCleaner,
+        r.staffing ? r.staffing.text : "",
+      ].filter(Boolean) : []),
       "Fixtures: " + input.fixtures,
       "Trash points: " + input.trashPoints,
       "",
@@ -762,7 +794,7 @@ function setView(view) {
     });
     lines.push("", "VERDICT", verdictWord(r.verdict.level) + " — " + r.verdict.title, r.verdict.detail);
     if (r.proposed && !r.proposed.pending) {
-      lines.push("", "PROPOSED " + money(r.proposed.monthly), "Gross " + pct(r.proposed.grossMargin) + " (" + bandWord(r.proposed.band.key) + ") · Net " + pct(r.proposed.netMargin));
+      lines.push("", "PROPOSED " + money(r.proposed.monthly), "Gross " + pct(r.proposed.grossMargin) + " (" + bandWord(r.proposed.band.key) + ") · Net " + pct(r.proposed.netMargin), r.proposed.effectiveHourly ? "Effective " + moneyCents(r.proposed.effectiveHourly) + "/hr" : "");
     }
     if (r.actual) {
       lines.push("", "30-DAY ACTUAL", hoursText(r.actual.hoursPerVisit) + " h vs " + hoursText(r.actual.estimatedHours) + " h estimated", r.actual.flag ? "FLAG: more than 10% over. Reprice or retrain." : "Inside 10% of the estimate.", "Real gross " + pct(r.actual.grossMargin) + " · real net " + pct(r.actual.netMargin));
@@ -892,15 +924,6 @@ function setView(view) {
     $("closeSettings").addEventListener("click", () => showScreen("walk"));
     $("openSaved").addEventListener("click", () => showScreen("saved"));
     $("closeSaved").addEventListener("click", () => showScreen("walk"));
-    $("loadExample").addEventListener("click", () => {
-      currentId = null;
-      const input = C.plainfieldInput();
-      input.date = $("jobDate").value || today();
-      writeInput(input);
-      setView("internal");
-      showScreen("walk");
-      recalc();
-    });
     $("newWalk").addEventListener("click", () => {
       if (hasWorkInProgress() && !window.confirm("Clear this walkthrough?")) return;
       currentId = null;

@@ -100,7 +100,6 @@ button { cursor: pointer; }
 .calculator-heading p { font-size: 13px; margin: 0; color: var(--muted); }
 
 .tool-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.tool-row .btn-example { flex: 1 1 100%; }
 
 .btn, .btn-primary {
   min-height: 46px;
@@ -113,7 +112,7 @@ button { cursor: pointer; }
   font-weight: 650;
 }
 .btn-primary { background: var(--blue); border-color: var(--blue); color: #07111f; }
-.btn-example { background: transparent; border-color: var(--cyan); color: var(--cyan); }
+.segment-plain button { text-transform: none; letter-spacing: 0; font-size: 14px; line-height: 1.2; }
 .btn-danger { color: var(--red); border-color: rgba(255, 104, 104, 0.45); }
 .linkish {
   border: 0;

@@ -32,7 +32,6 @@
   <button type="button" id="openSettings" class="btn">Settings</button>
   <button type="button" id="openSaved" class="btn">Saved</button>
   <button type="button" id="newWalk" class="btn">New</button>
-  <button type="button" id="loadExample" class="btn btn-example">Plainfield benchmark</button>
 </div>
 
 <div id="screenWalk">
@@ -40,6 +39,7 @@
   <input type="hidden" id="sizeMode" value="rooms">
   <input type="hidden" id="building" value="office">
   <input type="hidden" id="difficulty" value="normal">
+  <input type="hidden" id="laborMode" value="estimate">
 
   <section class="card">
     <h2>Walkthrough</h2>
@@ -173,6 +173,28 @@
       <button type="button" data-choice="difficulty" data-value="normal" aria-pressed="true">Normal<small>× 1.0</small></button>
       <button type="button" data-choice="difficulty" data-value="heavy" aria-pressed="false">Heavy<small>× 1.2</small></button>
     </div>
+    <p class="group-label">Labor</p>
+    <div class="segment segment-plain" role="group" aria-label="Labor mode" style="margin-bottom:12px">
+      <button type="button" data-choice="laborMode" data-value="estimate" aria-pressed="true">Estimate from size</button>
+      <button type="button" data-choice="laborMode" data-value="schedule" aria-pressed="false">Set schedule</button>
+    </div>
+    <p class="note" id="laborModeHint">Hours come from the sq ft, the production rate, and difficulty.</p>
+    <div id="panelSchedule" hidden>
+      <div class="field">
+        <label for="crewCount">Cleaners on site</label>
+        <div class="stepper">
+          <button type="button" data-step="crewCount" data-dir="-1" aria-label="Fewer cleaners">−</button>
+          <input id="crewCount" inputmode="numeric" min="1" step="1" value="1">
+          <button type="button" data-step="crewCount" data-dir="1" aria-label="More cleaners">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="hoursPerCleaner">Hours per cleaner per night</label>
+        <input id="hoursPerCleaner" inputmode="decimal" min="0" step="0.25" value="0" placeholder="Hours on site">
+      </div>
+      <p class="note">Hours per visit = cleaners × hours. That sets labor cost and the floor, target, and premium prices.</p>
+      <p class="note" id="staffingOut"></p>
+    </div>
     <div class="field" style="margin-top:14px">
       <label for="nights">Nights per week</label>
       <div class="stepper">
@@ -198,7 +220,7 @@
 
   <section class="card">
     <h2>Add-ons in the nightly price</h2>
-    <p class="lede">These add hours and are included in the monthly price. Floor scrub and the deep clean are priced on their own, below.</p>
+    <p class="lede">Checked items add time when hours are estimated from size. A set schedule does not pick them up. Floor scrub and the deep clean are priced on their own, below.</p>
     <div class="addon">
       <label class="check"><input type="checkbox" id="addonGlass"> Interior glass</label>
       <div id="addonGlassFields" hidden class="grid2">
@@ -364,7 +386,7 @@
       <div class="field">
         <label for="sRateAsc">ASC / surgical</label>
         <input id="sRateAsc" inputmode="decimal" min="0" step="10" value="1840">
-        <p class="note">Tuned to 1,840 so the Plainfield benchmark (13,800 sq ft, 5 nights, normal) lands near $6,500 at the $40 target rate. A 1,500 rate prices that job near $8,000.</p>
+        <p class="note">Surgical space is slower than a standard office. Lower this rate when the building needs more time per square foot.</p>
       </div>
       <div class="field"><label for="sRateSchool">School / daycare</label><input id="sRateSchool" inputmode="decimal" min="0" step="50" value="2500"></div>
       <div class="field"><label for="sRateIndustrial">Industrial / warehouse</label><input id="sRateIndustrial" inputmode="decimal" min="0" step="50" value="3500"></div>

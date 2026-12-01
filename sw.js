@@ -1,5 +1,5 @@
 /* Offline cache for the static walkthrough calculator. Network first, cache fallback. */
-const CACHE = "c3-walkthrough-v1";
+const CACHE = "c3-walkthrough-v2";
 const ASSETS = [
   "./index.html",
   "./styles.css",
